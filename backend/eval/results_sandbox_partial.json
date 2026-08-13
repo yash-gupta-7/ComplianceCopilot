@@ -1,0 +1,205 @@
+{
+  "generated_at": "2026-08-13T17:37:29.823107+00:00",
+  "summary": {
+    "total_questions": 9,
+    "retrieval_hit_rate": 1.0,
+    "generation_unavailable_count": 9,
+    "refusal_correctness": null,
+    "citation_accuracy": null
+  },
+  "results": [
+    {
+      "id": "breach-notification-group",
+      "question": "How quickly must a suspected data breach be reported to the DPO?",
+      "expect_refusal": false,
+      "retrieval_hit": true,
+      "retrieved_doc_codes": [
+        "NFS-GUID-001",
+        "NFS-POL-001",
+        "NFS-POL-001-A",
+        "NFS-POL-005",
+        "NFS-POL-011",
+        "NFS-SUB-003"
+      ],
+      "generation_available": false,
+      "refused": null,
+      "refusal_correct": null,
+      "answer": null,
+      "confidence": null,
+      "citation_doc_codes": [],
+      "citation_correct": null,
+      "generation_error": "Groq API call failed: Connection error."
+    },
+    {
+      "id": "breach-notification-singapore",
+      "question": "How quickly must a suspected data breach be reported for Northwind Payments in Singapore?",
+      "expect_refusal": false,
+      "retrieval_hit": true,
+      "retrieved_doc_codes": [
+        "NFS-POL-001",
+        "NFS-POL-001-A",
+        "NFS-POL-015",
+        "NFS-SUB-003"
+      ],
+      "generation_available": false,
+      "refused": null,
+      "refusal_correct": null,
+      "answer": null,
+      "confidence": null,
+      "citation_doc_codes": [],
+      "citation_correct": null,
+      "generation_error": "Groq API call failed: Connection error."
+    },
+    {
+      "id": "mfa-mandatory",
+      "question": "Is multi-factor authentication mandatory for remote access?",
+      "expect_refusal": false,
+      "retrieval_hit": true,
+      "retrieved_doc_codes": [
+        "NFS-GUID-001",
+        "NFS-POL-002",
+        "NFS-POL-007",
+        "NFS-SOP-002",
+        "NFS-SUB-001"
+      ],
+      "generation_available": false,
+      "refused": null,
+      "refusal_correct": null,
+      "answer": null,
+      "confidence": null,
+      "citation_doc_codes": [],
+      "citation_correct": null,
+      "generation_error": "Groq API call failed: Connection error."
+    },
+    {
+      "id": "retention-disagreement",
+      "question": "What is the retention period for financial transaction records?",
+      "expect_refusal": false,
+      "retrieval_hit": true,
+      "retrieved_doc_codes": [
+        "NFS-POL-001",
+        "NFS-POL-001-A",
+        "NFS-POL-003",
+        "NFS-POL-011",
+        "NFS-SUB-002",
+        "NFS-SUB-003"
+      ],
+      "generation_available": false,
+      "refused": null,
+      "refusal_correct": null,
+      "answer": null,
+      "confidence": null,
+      "citation_doc_codes": [],
+      "citation_correct": null,
+      "generation_error": "Groq API call failed: Connection error."
+    },
+    {
+      "id": "doc-code-named",
+      "question": "What does NFS-POL-008 say about destroying decommissioned physical media?",
+      "expect_refusal": false,
+      "retrieval_hit": true,
+      "retrieved_doc_codes": [
+        "NFS-GUID-001",
+        "NFS-POL-001",
+        "NFS-POL-007",
+        "NFS-POL-008",
+        "NFS-SUB-001",
+        "NFS-SUB-003"
+      ],
+      "generation_available": false,
+      "refused": null,
+      "refusal_correct": null,
+      "answer": null,
+      "confidence": null,
+      "citation_doc_codes": [],
+      "citation_correct": null,
+      "generation_error": "Groq API call failed: Connection error."
+    },
+    {
+      "id": "superseded-historical",
+      "question": "What was the breach notification window under the previous, superseded version of the Data Protection Policy?",
+      "expect_refusal": false,
+      "retrieval_hit": true,
+      "retrieved_doc_codes": [
+        "NFS-POL-001",
+        "NFS-POL-001-A",
+        "NFS-POL-005",
+        "NFS-SUB-003"
+      ],
+      "generation_available": false,
+      "refused": null,
+      "refusal_correct": null,
+      "answer": null,
+      "confidence": null,
+      "citation_doc_codes": [],
+      "citation_correct": null,
+      "generation_error": "Groq API call failed: Connection error."
+    },
+    {
+      "id": "subsidiary-kyc-retention",
+      "question": "What retention period applies to Know Your Customer records at Northwind Capital Markets?",
+      "expect_refusal": false,
+      "retrieval_hit": true,
+      "retrieved_doc_codes": [
+        "NFS-SUB-001",
+        "NFS-SUB-002",
+        "NFS-SUB-004"
+      ],
+      "generation_available": false,
+      "refused": null,
+      "refusal_correct": null,
+      "answer": null,
+      "confidence": null,
+      "citation_doc_codes": [],
+      "citation_correct": null,
+      "generation_error": "Groq API call failed: Connection error."
+    },
+    {
+      "id": "unanswerable-office-parking",
+      "question": "What is the company's policy on office parking allocation?",
+      "expect_refusal": true,
+      "retrieval_hit": true,
+      "retrieved_doc_codes": [
+        "NFS-GUID-001",
+        "NFS-POL-001",
+        "NFS-POL-002",
+        "NFS-POL-003",
+        "NFS-POL-005",
+        "NFS-POL-006",
+        "NFS-SUB-003",
+        "NFS-SUB-004"
+      ],
+      "generation_available": false,
+      "refused": null,
+      "refusal_correct": null,
+      "answer": null,
+      "confidence": null,
+      "citation_doc_codes": [],
+      "citation_correct": null,
+      "generation_error": "Groq API call failed: Connection error."
+    },
+    {
+      "id": "unanswerable-lunch-spot",
+      "question": "What is the CEO's favorite lunch spot?",
+      "expect_refusal": true,
+      "retrieval_hit": true,
+      "retrieved_doc_codes": [
+        "NFS-GUID-001",
+        "NFS-POL-001",
+        "NFS-POL-003",
+        "NFS-REG-001",
+        "NFS-SOP-004",
+        "NFS-SUB-003",
+        "NFS-SUB-004"
+      ],
+      "generation_available": false,
+      "refused": null,
+      "refusal_correct": null,
+      "answer": null,
+      "confidence": null,
+      "citation_doc_codes": [],
+      "citation_correct": null,
+      "generation_error": "Groq API call failed: Connection error."
+    }
+  ]
+}

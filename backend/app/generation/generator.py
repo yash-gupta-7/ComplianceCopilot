@@ -19,6 +19,7 @@ import json
 from dataclasses import dataclass, field
 from functools import lru_cache
 
+import groq
 from groq import Groq
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.orm import Session
@@ -29,6 +30,20 @@ from app.generation.tool_schema import SUBMIT_ANSWER_TOOL
 from app.retrieval import retriever
 from app.retrieval.retriever import DOC_CODE_BOOST, RetrievedChunk
 from app.schemas import Citation, QueryResponse
+
+
+class GenerationUnavailableError(Exception):
+    """Raised when the Groq API itself couldn't be reached/completed a
+    request (network error, timeout, rate limit, 5xx, auth failure, ...).
+
+    Deliberately distinct from a "refusal": a refusal means the model (or
+    retrieval) looked at the question and the corpus and concluded it
+    can't be answered -- a real, grounded judgment. This means we never
+    got to ask. Silently reporting an outage as "no relevant policy
+    content was found" would be actively misleading in a compliance tool
+    -- callers (the API layer, the eval script) should surface this as a
+    service problem, not a refusal.
+    """
 
 
 class _RawAnswer(BaseModel):
@@ -73,16 +88,22 @@ def _retrieval_confident(chunks: list[RetrievedChunk], best_sim: float | None) -
 
 def _call_llm(question: str, chunks: list[RetrievedChunk]) -> _RawAnswer:
     client = _get_client()
-    completion = client.chat.completions.create(
-        model=settings.groq_model,
-        messages=[
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": build_user_message(question, chunks)},
-        ],
-        tools=[SUBMIT_ANSWER_TOOL],
-        tool_choice={"type": "function", "function": {"name": "submit_answer"}},
-        temperature=0.1,
-    )
+    try:
+        completion = client.chat.completions.create(
+            model=settings.groq_model,
+            messages=[
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": build_user_message(question, chunks)},
+            ],
+            tools=[SUBMIT_ANSWER_TOOL],
+            tool_choice={"type": "function", "function": {"name": "submit_answer"}},
+            temperature=0.1,
+        )
+    except groq.APIError as e:
+        # Covers APIConnectionError, APITimeoutError, RateLimitError,
+        # InternalServerError, AuthenticationError, etc. -- anything that
+        # means we couldn't complete the round trip to Groq at all.
+        raise GenerationUnavailableError(f"Groq API call failed: {e}") from e
     tool_calls = completion.choices[0].message.tool_calls
     if not tool_calls:
         # Model ignored tool_choice (shouldn't happen, but don't crash the request).

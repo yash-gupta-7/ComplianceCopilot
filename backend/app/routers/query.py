@@ -6,12 +6,12 @@ contract.
 import time
 from dataclasses import asdict
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import get_db
-from app.generation.generator import generate_answer
+from app.generation.generator import GenerationUnavailableError, generate_answer
 from app.models import QueryHistory
 from app.schemas import QueryRequest, QueryResponse
 
@@ -21,7 +21,14 @@ router = APIRouter()
 @router.post("/query", response_model=QueryResponse)
 def query(req: QueryRequest, db: Session = Depends(get_db)) -> QueryResponse:
     start = time.monotonic()
-    result = generate_answer(db, req.question)
+    try:
+        result = generate_answer(db, req.question)
+    except GenerationUnavailableError as e:
+        # Not a refusal -- we couldn't even ask the model. Don't persist a
+        # query_history row for a turn that never completed; surface it as
+        # a service error so the frontend can distinguish "the corpus
+        # doesn't say" from "try again in a moment."
+        raise HTTPException(status_code=503, detail=f"Generation temporarily unavailable: {e}") from e
     latency_ms = int((time.monotonic() - start) * 1000)
 
     history_row = QueryHistory(

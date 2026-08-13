@@ -93,17 +93,26 @@ export default function Home() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ question: trimmed }),
       });
+      if (res.status === 503) {
+        // Generation service unreachable -- distinct from "the corpus doesn't
+        // say" (that's a normal refused response with a 200, handled below).
+        throw new Error(
+          "The answer-generation service is temporarily unavailable. Please try again in a moment."
+        );
+      }
       if (!res.ok) {
         throw new Error(`Server responded with ${res.status}`);
       }
       const data: QueryResponse = await res.json();
       setResult(data);
       setState("done");
-    } catch {
+    } catch (err) {
       setErrorMessage(
-        "Couldn't reach the Compliance Copilot backend. Make sure the API is running and reachable at " +
-          API_URL +
-          "."
+        err instanceof Error && err.message.startsWith("The answer-generation service")
+          ? err.message
+          : "Couldn't reach the Compliance Copilot backend. Make sure the API is running and reachable at " +
+              API_URL +
+              "."
       );
       setState("error");
     }
