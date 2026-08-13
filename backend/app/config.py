@@ -22,10 +22,15 @@ class Settings(BaseSettings):
     embedding_backend: str = "sentence-transformers"
 
     # Retrieval
-    top_k_vector: int = 8
-    top_k_bm25: int = 8
-    top_k_final: int = 6
-    min_retrieval_score: float = 0.35  # tuned once real queries are running (task 4/5)
+    top_k_vector: int = 10
+    top_k_bm25: int = 10
+    # 8, not 6: testing the retention-schedule "two docs disagree" case
+    # (NFS-POL-001's "7 years minimum" vs NFS-POL-011's governing "8 years")
+    # showed the schedule's Annexure A chunk landing around rank 8 for a
+    # plain question that doesn't name the schedule -- at top_k_final=6 the
+    # generator would only ever see one side of the conflict.
+    top_k_final: int = 8
+    min_retrieval_score: float = 0.35  # tuned once real queries are running (task 5)
 
     # CORS
     frontend_origin: str = "http://localhost:3000"
