@@ -1,42 +1,283 @@
 # Compliance Copilot
 
 A small internal tool where someone can ask a plain-English question about a set of
-policy/regulatory documents and get back an answer grounded in those documents, with
-sources shown. Built as a take-home exercise (see `docs/ASSIGNMENT.md`... *(placeholder
-— full write-up lands once the app is built; see build status below)*.
+policy documents and get back an answer grounded in those documents — sources shown,
+and a clean refusal when the documents don't actually cover it.
 
-## Status
+Built for SARC AI Technologies' "AI Product Engineer" take-home. The corpus is the
+26-document Northwind policy pack provided with the assignment (more than the "4-6
+documents" mentioned in the brief — kept all of them since it's what was sent, and the
+larger set turned out to have more interesting edge cases to design around).
 
-This repo is being built incrementally. Current checkpoint: **repo scaffold** (task 1
-of 10) — docker-compose wiring for Postgres (pgvector), FastAPI backend, and Next.js
-frontend, with a health-check round trip proving the three services talk to each other.
-No retrieval, generation, or real UI yet.
-
-## Quickstart (current scaffold)
+## Quickstart
 
 ```bash
-cp .env.example .env      # edit GROQ_API_KEY once you have one; defaults are fine for local Postgres
+cp .env.example .env
+# edit .env: set GROQ_API_KEY to a real key (https://console.groq.com/keys, free tier)
 docker compose up --build
 ```
 
-- Frontend: http://localhost:3000 (shows "backend connection: connected" once the API is up)
-- Backend health check: http://localhost:8000/health
-- Postgres: localhost:5432 (pgvector extension enabled on startup via `backend/db/init.sql`)
+Once the containers are healthy, run ingestion once (parses the PDFs, chunks them,
+embeds them, and writes to Postgres — idempotent, safe to re-run):
+
+```bash
+docker compose exec backend python scripts/ingest.py
+```
+
+Then open **http://localhost:3000**.
+
+- Frontend: http://localhost:3000
+- Backend: http://localhost:8000 (`/health`, `/query`, `/history`)
+- Postgres + pgvector: localhost:5432
+
+**Note on `docker compose`**: the compose file and both Dockerfiles were written
+carefully but could not be build-tested end to end in the sandbox this was built in (no
+Docker daemon available there — see "Built in a network-restricted sandbox" below). They
+follow the same setup verified working natively (same base images, same
+requirements.txt/package.json), so they should work, but please flag it immediately if
+`docker compose up` doesn't come up clean — that's exactly the kind of thing I'd want to
+know before this gets scored.
+
+If Docker isn't available at all, the native path is: a local Postgres 16 with the
+`pgvector` extension, `pip install -r backend/requirements.txt` in a venv and
+`uvicorn app.main:app --reload`, and `npm install && npm run dev` in `frontend/`. This is
+exactly how the whole app was actually developed and tested throughout this build.
+
+## Live deployment
+
+Chose "deploy it" as this build's one optional extra (backend → Render, Postgres/pgvector
+→ Supabase, frontend → Vercel). **Link pending** — deployment is the last step of this
+build; this section gets updated with the real URL once it's live.
+
+## What I built
+
+- **Ingestion**: PDF → per-document metadata (entity, doc code, version, status,
+  document type) extracted from a consistent machine-readable header line and status
+  line the corpus uses, then clause-based chunking (`1.1`, `4.3`, lettered sections like
+  `E.1`/`C.1`/`R.1`, long clauses re-split with overlap). 26 docs → 1,035 chunks.
+- **Hybrid retrieval**: pgvector cosine search + BM25 keyword search, fused with
+  Reciprocal Rank Fusion. Plus a targeted fix: when a question names a document code
+  directly, that document's own top-matching chunks get force-included, because a policy
+  almost never cites its own code in its body text (only other documents that reference
+  it do).
+- **Generation**: Groq (`llama-3.3-70b-versatile`), native tool-calling forced to a
+  `submit_answer` schema — `{ sufficient_context, answer, citations[], confidence }`.
+  The system prompt reasons generically about document metadata (prefer a named entity's
+  own document, look for an explicit governing/precedence clause when documents
+  disagree) rather than being hard-coded to this corpus's specific trap answers.
+- **Refusal**: a combined gate — needs both a retrieval-confidence signal *and* the
+  model's own judgment that the retrieved excerpts actually answer the question. Either
+  one alone can be fooled; both together is stricter. A Groq outage is handled as a
+  distinct case (503, "temporarily unavailable") rather than being reported as a
+  refusal — an outage isn't a grounded "the docs don't say."
+- **API + storage**: FastAPI (`POST /query`, `GET /history`), Postgres schema for
+  `documents` / `chunks` (with pgvector embeddings) / `query_history`. Every query
+  persists the full retrieved context and both refusal signals, not just the final
+  answer — useful for debugging and for the eval script.
+- **Frontend**: Next.js single-shot Q&A screen — question box, example-question chips,
+  and three states (answered with confidence + citations, refused with a reason,
+  service-unavailable).
+- **Evaluation**: 9 questions in `backend/eval/questions.py`, each built around a
+  specific, confirmed trap in the corpus rather than generic RAG smoke tests (see
+  below), scored by `backend/eval/run_eval.py` on retrieval hit rate, refusal
+  correctness, and citation accuracy (including catching a *wrong* citation, e.g. a
+  superseded document, not just a missing one).
+
+### What I left out, and why
+
+- **Function calling / review flow / logging extras**: skipped per the brief ("pick one
+  optional extra... skipping all of these is fine") — went with **deploy it** as the one
+  optional extra, since a live link is more useful for evaluation than an in-app
+  approve/reject flow.
+- **Alembic migrations**: `db/init.sql` is the source of truth for a fresh database,
+  hand-kept in sync with the SQLAlchemy models. Fine for a project this size; would not
+  scale past a handful of schema changes.
+- **ANN index on the embedding column**: exact cosine KNN is fast enough at ~1,000
+  chunks. Would need an IVFFlat/HNSW index well before this corpus grows 10x.
+- **Auth, rate limiting, multi-turn conversation**: out of scope per the brief ("real
+  auth" explicitly not expected); the UI is intentionally single-shot Q&A, not chat.
+
+## Key tradeoffs
+
+**Chunking**: clause-based rather than fixed-size windows. The corpus has a strict,
+consistent numbering scheme (`\d+\.\d+`, plus lettered exception/compliance sections),
+so a clause boundary is a real semantic boundary here — a fixed-size chunker would
+regularly split a requirement from the sentence explaining its exception. Long clauses
+still get re-split with overlap so no single chunk blows the context budget.
+
+**Retrieval**: hybrid vector + BM25, fused with RRF rather than a weighted score blend.
+Cosine similarity and BM25 scores live on incomparable scales; RRF only needs each
+method's *ranking*, which makes the fusion robust regardless of which embedding backend
+is behind it. BM25 pulls its weight here specifically for exact identifiers — doc codes,
+clause numbers — that embeddings alone sometimes miss.
+
+**Model**: Groq's hosted `llama-3.3-70b-versatile` — free tier, native tool-calling/JSON
+schema support, and fast enough that a query round-trip doesn't feel slow. A smaller
+model was considered, but this corpus's disagreement/precedence-clause questions need
+enough reasoning capability to actually follow a governing clause rather than just
+pattern-matching the nearest number.
+
+**Structured output**: Groq's native tool-calling forced via `tool_choice`, not
+prompt-engineered JSON-in-a-string-parsed-with-regex. The model has to fill a real JSON
+schema to respond at all, and malformed output (should be rare, but LLMs are LLMs) is
+caught and treated as a refusal rather than crashing the request or fabricating a
+fallback answer.
+
+**The "not in the docs" case**: this is a compliance tool, so a false "yes, mandatory" is
+worse than an unnecessary refusal. Refusal is deliberately a combined, stricter check
+(see "What I built" above) rather than trusting either the retrieval score or the
+model's self-report alone — each one individually can be fooled (see "Known
+limitations" for a concrete example of the retrieval score being fooled, and how the
+combined check still caught it).
+
+## Evaluation
+
+```bash
+cd backend
+python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
+set -a && source ../.env && set +a   # loads GROQ_API_KEY, DATABASE_URL, etc.
+python -m eval.run_eval --json eval_results.json
+```
+
+(Or, against the docker-compose stack: `docker compose exec backend python -m eval.run_eval`.)
+
+Nine questions, each targeting one specific, verified trap in the corpus: the
+group-vs-superseded breach-notification window, an entity-specific (Singapore
+subsidiary) variant of the same question, a guidance document's known-bad paraphrase of
+a mandatory control, a genuine disagreement between two current policies (one states a
+minimum, the other is a schedule that explicitly governs and is longer), a
+document-named-directly question, the mirror case (explicitly asking about *historical*
+policy, where using the superseded document is the *correct* answer), a subsidiary's own
+policy overriding a group policy on the same topic, and two refusal cases — one
+straightforward, one adversarial (a question that scores a deceptively high retrieval
+similarity purely by accident, specifically testing whether the model's own judgment
+catches it when the retrieval score doesn't).
+
+It scores three things: **retrieval hit rate** (did the right document get retrieved at
+all — measurable without calling the LLM), **refusal correctness** (did it refuse
+exactly when it should), and **citation accuracy** (for answered questions, did it cite
+the *correct* document, not just cite *something* — this is where the superseded/wrong-
+entity/wrong-guidance-doc traps actually get caught).
+
+`eval/results_sandbox_partial.json` in the repo is what this sandbox could verify: a
+live, real 100% retrieval hit rate across all 9 questions. Generation itself couldn't be
+tested here — see below — so refusal correctness and citation accuracy are unverified
+pending a real run.
 
 ## Repo layout
 
 ```
-backend/     FastAPI app (retrieval, generation, ingestion, API)
-frontend/    Next.js app (single-shot Q&A screen)
-data/        Source policy documents used for ingestion
-eval/        Evaluation question set + scoring script
+backend/
+  app/
+    ingestion/     PDF parsing, clause chunking, embedding backends
+    retrieval/     BM25 index, hybrid retriever (RRF fusion)
+    generation/    prompt, tool schema, generate_answer() + refusal gate
+    routers/       POST /query, GET /history
+    models.py, schemas.py, config.py, db.py, main.py
+  eval/            9-question eval set + run_eval.py scoring script
+  scripts/         one-off ingestion/verification scripts, incl. *_mocked.py
+                    tests that exercise the real pipeline with only the
+                    Groq call mocked (see "Built in a network-restricted
+                    sandbox" below)
+  db/init.sql      schema (source of truth for a fresh database)
+frontend/
+  src/app/page.tsx the single-shot Q&A screen
+data/policy_corpus/  the 26 source PDFs + a README describing the corpus
 ```
 
-## What's coming next
+## Production plan / what I'd change
 
-See the task list for the full build order: DB schema -> ingestion pipeline -> hybrid
-retrieval -> structured-output generation + refusal logic -> API endpoints -> frontend
-Q&A screen -> evaluation script -> write-up -> deploy.
+- **Verify with the real embedding backend.** Everything here was developed and tested
+  against a local TF-IDF+SVD fallback (see below) — the very first thing to do with a
+  networked environment is re-run ingestion with `sentence-transformers` and re-run the
+  eval, since that's the actual intended default.
+- **Verify live Groq behavior.** The generation/refusal/eval code has never made a real
+  model call (see below) — needs to happen before trusting any of the quality claims
+  above.
+- **Real migrations** (Alembic) once the schema is expected to change more than
+  rarely.
+- **An ANN index** on `chunks.embedding` once the corpus is meaningfully larger than
+  ~1,000 chunks.
+- **Structured logging + cost tracking per query** — `query_history` already stores
+  latency and the model name; adding token counts and cost would be a small addition on
+  top of what's there, not a redesign.
+- **Monitoring quality over time**: track the eval's three metrics (retrieval hit rate,
+  refusal correctness, citation accuracy) as a small regression suite that runs on every
+  change to prompts/retrieval/chunking, plus sampling a percentage of real production
+  queries into a human-review queue (the review-flow optional extra, not built here, is
+  exactly the mechanism I'd reach for) — confidence scores and the stored
+  `groundedness_check` signals are cheap, retroactive flags for what to sample.
+- **A real "disagreement" UX**: right now the model is instructed to look for a
+  governing clause and pick a side; for high-stakes compliance questions, surfacing
+  *both* numbers with their sources and letting the human decide might be the safer
+  default rather than the model picking.
 
-The full "what we built, tradeoffs, and production plan" write-up replaces this section
-once the app is functionally complete.
+## Built in a network-restricted sandbox — please read this
+
+This was built entirely inside a cloud sandbox whose network proxy allowlists package
+registries (pypi, npm) but blocks several things a normal environment wouldn't:
+`huggingface.co`, `api.groq.com`, and `fonts.googleapis.com`, all confirmed via direct
+`curl` (403 from the proxy itself), plus no Docker daemon available for build-testing
+`docker-compose.yml`. None of this reflects the actual chosen architecture — it's
+sandbox-specific, and everything below has a concrete, testable fix:
+
+1. **Embeddings**: the default backend (`EMBEDDING_BACKEND=sentence-transformers` in
+   `.env.example`) needs `huggingface.co` to download `BAAI/bge-small-en-v1.5`. Since
+   that's blocked here, a second backend (`EMBEDDING_BACKEND=tfidf`, TF-IDF + truncated
+   SVD via scikit-learn, zero network calls, `backend/app/ingestion/tfidf_embedder.py`)
+   was built and used for all local development and testing. It's a real, working
+   fallback — not a mock — but weaker semantically. **Needs**: re-run
+   `scripts/ingest.py` with the real backend in a networked environment and re-verify
+   retrieval quality.
+2. **Generation**: `api.groq.com` is unreachable, so no code in this repo has ever made
+   a real call to the model. Every generation-dependent test mocks only the Groq API
+   response while running everything else (retrieval, the database, the API layer, the
+   frontend) for real: `backend/scripts/test_generation_mocked.py`,
+   `backend/scripts/test_api_mocked.py`, `backend/scripts/test_eval_harness_mocked.py`.
+   `backend/scripts/test_generation.py` and `backend/eval/run_eval.py` are the real,
+   unmocked versions, written and ready to run, genuinely untested here. **Needs**: run
+   both once against the real API (works out of the box anywhere with normal network
+   access — including, notably, once this is deployed to Render).
+3. **Docker**: `docker-compose.yml` and both Dockerfiles were written to mirror the
+   natively-verified setup (same Python/Node versions, same dependency files) but never
+   build-tested with a real Docker daemon. **Needs**: `docker compose up --build` from a
+   clean checkout, exactly per the brief's own instruction to test before sending.
+4. **Fonts**: `next/font/google` (Geist) failed the Next.js build since
+   `fonts.googleapis.com` was unreachable — fixed by switching to a system font stack,
+   which is arguably the better call for a small internal tool anyway, not just a
+   workaround.
+
+Two real findings worth calling out, both found honestly during testing rather than
+hidden: the `min_retrieval_score` threshold (tuned to 0.55) is measurably imperfect with
+the tfidf fallback — a completely unrelated question can score a deceptively high
+similarity because of a shared boilerplate sentence in the corpus, and this is exactly
+why refusal is a *combined* check rather than trusting that score alone (see
+`backend/app/config.py`'s comment for the specific numbers). And a question asking about
+a superseded policy's old figures currently gets incorrectly blocked by that same
+threshold regardless of what the model would say, because the phrasing happens to
+retrieve the superseded document's revision-history section rather than its actual
+clause. Both are documented in code/eval comments, not swept under the rug, and both are
+exactly the kind of thing worth re-checking once the real embedding backend is in play.
+
+## AI tool usage
+
+Built with Claude (Anthropic's Cowork/Claude Code), working step by step with review
+after each stage rather than one big unsupervised pass — every task (schema, ingestion,
+retrieval, generation, API, frontend, eval) was implemented, tested, and checkpointed
+individually before moving to the next. Claude wrote essentially all of the code in this
+repo. My role was the product/architecture decisions (stack, chunking strategy, model
+choice, refusal design, what to cut) made through an upfront Q&A before any code was
+written, plus reviewing each checkpoint before authorizing the next one.
+
+Where it helped: turning "hybrid retrieval with RRF" into working, tested code quickly;
+systematically working through the corpus's specific traps (entity variance, superseded
+docs, the guidance-doc paraphrase) once they were identified, rather than missing edge
+cases; and — this surprised me — proactively working around real infrastructure
+problems (the Hugging Face/Groq/Docker network restrictions above) with genuine
+fallbacks and honest documentation instead of quietly faking success.
+
+Where it needed steering: the retrieval-score threshold for refusals needed real
+before/after numbers to get right, not just a plausible-sounding default; and partway
+through I had to point out that the code was only living in the cloud build environment
+and I couldn't actually see it in my own project folder, which prompted setting up a
+proper sync step for every checkpoint after that.
