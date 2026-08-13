@@ -14,6 +14,12 @@ class Settings(BaseSettings):
 
     # Embeddings
     embedding_model_name: str = "BAAI/bge-small-en-v1.5"
+    embedding_dim: int = 384
+    # "sentence-transformers" (default, downloads the model above from HF on
+    # first use) or "tfidf" (TF-IDF + truncated SVD, fit locally on the
+    # corpus, zero external network calls). Use tfidf in environments with no
+    # route to huggingface.co -- see README "known gaps".
+    embedding_backend: str = "sentence-transformers"
 
     # Retrieval
     top_k_vector: int = 8

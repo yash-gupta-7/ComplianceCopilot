@@ -3,6 +3,7 @@ __pycache__/
 *.pyc
 .venv/
 venv/
+*.pkl
 
 # Node / Next.js
 node_modules/
