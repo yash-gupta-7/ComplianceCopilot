@@ -30,7 +30,19 @@ class Settings(BaseSettings):
     # plain question that doesn't name the schedule -- at top_k_final=6 the
     # generator would only ever see one side of the conflict.
     top_k_final: int = 8
-    min_retrieval_score: float = 0.35  # tuned once real queries are running (task 5)
+    # Tuned against real queries in task 5. With the tfidf fallback backend this
+    # signal is noisy -- a generic "adequate, relevant, and necessary" privacy
+    # boilerplate chunk acts as a similarity attractor, giving some clearly
+    # unanswerable questions (e.g. "CEO's favorite lunch spot") deceptively high
+    # top-hit similarity (0.81), while a genuinely relevant but lower-salience
+    # answer (the retention-period question's correct top hit) sits at 0.59-0.60.
+    # 0.55 was picked as the best available cut given that overlap -- it is NOT
+    # a clean separator and should be re-tuned once the real sentence-transformers
+    # backend is verified (dense semantic embeddings shouldn't share this
+    # lexical-boilerplate artifact). Because this signal is imperfect, the LLM's
+    # own sufficient_context judgment (see generation/generator.py) is the
+    # primary defense against ungrounded answers, not this threshold.
+    min_retrieval_score: float = 0.55
 
     # CORS
     frontend_origin: str = "http://localhost:3000"
