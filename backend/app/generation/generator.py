@@ -41,14 +41,16 @@ class _RawAnswer(BaseModel):
 @dataclass
 class GenerationResult:
     """Everything worth persisting/inspecting for one query, not just the
-    public API response -- used by the /query endpoint (task 6) to fill in
-    query_history's retrieved_chunks/groundedness_check columns."""
+    public API response -- used by the /query endpoint to fill in
+    query_history's retrieved_chunks/retrieval_score/groundedness_check
+    columns."""
 
     response: QueryResponse
     retrieved_chunks: list[RetrievedChunk] = field(default_factory=list)
     retrieval_confident: bool = False
     llm_sufficient_context: bool | None = None  # None if the LLM was never called
     raw_llm_confidence: float | None = None
+    best_vector_similarity: float | None = None  # the raw score behind retrieval_confident
 
 
 @lru_cache(maxsize=1)
@@ -56,13 +58,17 @@ def _get_client() -> Groq:
     return Groq(api_key=settings.groq_api_key)
 
 
-def _retrieval_confident(chunks: list[RetrievedChunk]) -> bool:
+def _best_vector_similarity(chunks: list[RetrievedChunk]) -> float | None:
+    sims = [c.vector_similarity for c in chunks if c.vector_similarity is not None]
+    return max(sims) if sims else None
+
+
+def _retrieval_confident(chunks: list[RetrievedChunk], best_sim: float | None) -> bool:
     if not chunks:
         return False
     if any(c.rrf_score >= DOC_CODE_BOOST for c in chunks):
         return True  # explicit doc-code match -- trust it regardless of raw similarity
-    best_sim = max((c.vector_similarity for c in chunks if c.vector_similarity is not None), default=0.0)
-    return best_sim >= settings.min_retrieval_score
+    return (best_sim or 0.0) >= settings.min_retrieval_score
 
 
 def _call_llm(question: str, chunks: list[RetrievedChunk]) -> _RawAnswer:
@@ -106,9 +112,11 @@ def generate_answer(db: Session, question: str, top_k_final: int | None = None) 
             retrieval_confident=False,
             llm_sufficient_context=None,
             raw_llm_confidence=None,
+            best_vector_similarity=None,
         )
 
-    retrieval_ok = _retrieval_confident(chunks)
+    best_sim = _best_vector_similarity(chunks)
+    retrieval_ok = _retrieval_confident(chunks, best_sim)
     raw = _call_llm(question, chunks)
     refused = (not retrieval_ok) or (not raw.sufficient_context)
 
@@ -132,4 +140,5 @@ def generate_answer(db: Session, question: str, top_k_final: int | None = None) 
         retrieval_confident=retrieval_ok,
         llm_sufficient_context=raw.sufficient_context,
         raw_llm_confidence=raw.confidence,
+        best_vector_similarity=best_sim,
     )

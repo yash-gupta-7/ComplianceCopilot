@@ -5,6 +5,7 @@ contract from the assignment brief. It's defined now (task 2) so the DB
 schema and the API contract agree on what a "citation" is; it'll be the
 literal tool-call schema handed to Groq in task 5.
 """
+from datetime import datetime
 from typing import Optional
 
 from pydantic import BaseModel, Field
@@ -31,3 +32,18 @@ class QueryResponse(BaseModel):
     confidence: float = Field(..., ge=0, le=1)
     refused: bool = False
     refusal_reason: Optional[str] = None
+
+
+class HistoryItem(BaseModel):
+    id: int
+    question: str
+    answer: Optional[str] = None
+    citations: list[Citation] = Field(default_factory=list)
+    confidence: float
+    refused: bool
+    refusal_reason: Optional[str] = None
+    created_at: datetime
+
+
+class HistoryResponse(BaseModel):
+    items: list[HistoryItem]

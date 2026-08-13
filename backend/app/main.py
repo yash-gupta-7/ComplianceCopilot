@@ -1,13 +1,9 @@
-"""FastAPI entrypoint for the Compliance Copilot backend.
-
-This is a scaffold (task 1 of the build). Real routers (query/history) get
-wired in during task 6, once ingestion (task 3), retrieval (task 4), and
-generation (task 5) exist.
-"""
+"""FastAPI entrypoint for the Compliance Copilot backend."""
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
+from app.routers import history, query
 
 app = FastAPI(title="Compliance Copilot API", version="0.1.0")
 
@@ -18,6 +14,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.include_router(query.router)
+app.include_router(history.router)
 
 
 @app.get("/health")
