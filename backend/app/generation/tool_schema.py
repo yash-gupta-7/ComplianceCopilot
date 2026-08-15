@@ -22,6 +22,35 @@ CITATION_SCHEMA = {
     "required": ["document_id", "doc_code", "title", "entity", "status", "clause_no", "snippet"],
 }
 
+COMPUTE_DEADLINE_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "compute_deadline",
+        "description": (
+            "Compute a concrete deadline date/time from a reference date and an offset "
+            "(e.g. 'discovered 2026-03-01T09:00, must report within 4 hours'). Use this "
+            "whenever answering the question requires an actual calendar date/time, "
+            "instead of doing the date arithmetic yourself -- LLMs are unreliable at it."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "reference_date": {
+                    "type": "string",
+                    "description": "ISO 8601 date or datetime, e.g. '2026-03-01' or '2026-03-01T09:00:00'",
+                },
+                "amount": {"type": "number", "description": "Size of the offset, e.g. 4"},
+                "unit": {
+                    "type": "string",
+                    "enum": ["hours", "days", "weeks"],
+                    "description": "Unit the offset is expressed in, exactly as stated in the policy excerpt",
+                },
+            },
+            "required": ["reference_date", "amount", "unit"],
+        },
+    },
+}
+
 SUBMIT_ANSWER_TOOL = {
     "type": "function",
     "function": {

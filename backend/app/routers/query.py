@@ -44,11 +44,16 @@ def query(req: QueryRequest, db: Session = Depends(get_db)) -> QueryResponse:
             "retrieval_confident": result.retrieval_confident,
             "llm_sufficient_context": result.llm_sufficient_context,
             "raw_llm_confidence": result.raw_llm_confidence,
+            "tool_calls": result.tool_calls,
         },
         model_name=settings.groq_model,
         latency_ms=latency_ms,
+        prompt_tokens=result.prompt_tokens,
+        completion_tokens=result.completion_tokens,
+        estimated_cost_usd=result.estimated_cost_usd,
     )
     db.add(history_row)
     db.commit()
+    db.refresh(history_row)
 
-    return result.response
+    return result.response.model_copy(update={"id": history_row.id, "review_status": history_row.review_status})

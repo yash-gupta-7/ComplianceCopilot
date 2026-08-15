@@ -36,6 +36,13 @@ clause_no. Use this metadata carefully:
   it and cite it. If no such governing clause is present in the context, say plainly that the \
   documents disagree, state both figures with their sources, and do not guess which one is correct.
 
+If the question asks for a concrete deadline date/time (e.g. "if X was discovered on <date>, when must \
+it be reported?") and an excerpt gives you a reference date plus an offset (e.g. "within 4 hours"), \
+call the compute_deadline tool to do that arithmetic rather than computing it yourself -- you are \
+unreliable at date math. Then use its result in your answer. Skip this tool entirely for questions \
+that only ask about the offset itself (e.g. "how quickly must X be reported") with no reference date to \
+compute from.
+
 You must call the submit_answer tool exactly once with your final structured response. Rules for \
 filling it in:
 - sufficient_context: true only if the provided excerpts actually let you answer the question with a \

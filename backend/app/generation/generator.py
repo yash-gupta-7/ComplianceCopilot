@@ -17,6 +17,7 @@ the tfidf fallback backend happens to score low for unusual phrasing.
 """
 import json
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from functools import lru_cache
 
 import groq
@@ -26,10 +27,15 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.generation.prompt import SYSTEM_PROMPT, build_user_message
-from app.generation.tool_schema import SUBMIT_ANSWER_TOOL
+from app.generation.tool_schema import COMPUTE_DEADLINE_TOOL, SUBMIT_ANSWER_TOOL
 from app.retrieval import retriever
 from app.retrieval.retriever import DOC_CODE_BOOST, RetrievedChunk
 from app.schemas import Citation, QueryResponse
+
+# Hard cap on tool-call round trips per question: 1 optional compute_deadline
+# call, then submit_answer is force-chosen. Prevents a runaway loop if the
+# model keeps calling tools instead of finishing.
+MAX_TOOL_ROUNDS = 3
 
 
 class GenerationUnavailableError(Exception):
@@ -66,6 +72,10 @@ class GenerationResult:
     llm_sufficient_context: bool | None = None  # None if the LLM was never called
     raw_llm_confidence: float | None = None
     best_vector_similarity: float | None = None  # the raw score behind retrieval_confident
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    estimated_cost_usd: float = 0.0
+    tool_calls: list[dict] = field(default_factory=list)  # [{name, args, result}], for logging/transparency
 
 
 @lru_cache(maxsize=1)
@@ -86,38 +96,103 @@ def _retrieval_confident(chunks: list[RetrievedChunk], best_sim: float | None) -
     return (best_sim or 0.0) >= settings.min_retrieval_score
 
 
-def _call_llm(question: str, chunks: list[RetrievedChunk]) -> _RawAnswer:
+def _compute_deadline(reference_date: str, amount: float, unit: str) -> dict:
+    """Executes the model's compute_deadline tool call locally -- real date
+    arithmetic, not something the model has to (unreliably) do itself."""
+    try:
+        ref = datetime.fromisoformat(reference_date)
+    except ValueError:
+        return {"error": f"Could not parse reference_date '{reference_date}' as ISO 8601"}
+    delta = {"hours": timedelta(hours=amount), "days": timedelta(days=amount), "weeks": timedelta(weeks=amount)}.get(unit)
+    if delta is None:
+        return {"error": f"Unsupported unit '{unit}'"}
+    return {"deadline": (ref + delta).isoformat()}
+
+
+@dataclass
+class _LLMCallResult:
+    raw_answer: _RawAnswer
+    prompt_tokens: int
+    completion_tokens: int
+    tool_calls: list[dict]
+
+
+def _call_llm(question: str, chunks: list[RetrievedChunk]) -> _LLMCallResult:
     client = _get_client()
-    try:
-        completion = client.chat.completions.create(
-            model=settings.groq_model,
-            messages=[
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": build_user_message(question, chunks)},
-            ],
-            tools=[SUBMIT_ANSWER_TOOL],
-            tool_choice={"type": "function", "function": {"name": "submit_answer"}},
-            temperature=0.1,
+    messages = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": build_user_message(question, chunks)},
+    ]
+    prompt_tokens = 0
+    completion_tokens = 0
+    tool_call_log: list[dict] = []
+
+    for round_idx in range(MAX_TOOL_ROUNDS):
+        force_submit = round_idx == MAX_TOOL_ROUNDS - 1
+        try:
+            completion = client.chat.completions.create(
+                model=settings.groq_model,
+                messages=messages,
+                tools=[COMPUTE_DEADLINE_TOOL, SUBMIT_ANSWER_TOOL],
+                tool_choice=(
+                    {"type": "function", "function": {"name": "submit_answer"}}
+                    if force_submit
+                    else "auto"
+                ),
+                temperature=0.1,
+            )
+        except groq.APIError as e:
+            # Covers APIConnectionError, APITimeoutError, RateLimitError,
+            # InternalServerError, AuthenticationError, etc. -- anything that
+            # means we couldn't complete the round trip to Groq at all.
+            raise GenerationUnavailableError(f"Groq API call failed: {e}") from e
+
+        if completion.usage:
+            prompt_tokens += completion.usage.prompt_tokens
+            completion_tokens += completion.usage.completion_tokens
+
+        message = completion.choices[0].message
+        calls = message.tool_calls
+        if not calls:
+            # Model ignored tool_choice (shouldn't happen, but don't crash the request).
+            return _LLMCallResult(
+                raw_answer=_RawAnswer(sufficient_context=False, answer=None, citations=[], confidence=0.0),
+                prompt_tokens=prompt_tokens, completion_tokens=completion_tokens, tool_calls=tool_call_log,
+            )
+
+        call = calls[0]
+        if call.function.name == "submit_answer":
+            try:
+                args = json.loads(call.function.arguments)
+                raw_answer = _RawAnswer.model_validate(args)
+            except (json.JSONDecodeError, ValidationError):
+                # Model returned malformed structured output -- treat as a refusal
+                # rather than crashing the request or fabricating a fallback answer.
+                raw_answer = _RawAnswer(sufficient_context=False, answer=None, citations=[], confidence=0.0)
+            return _LLMCallResult(
+                raw_answer=raw_answer, prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens, tool_calls=tool_call_log,
+            )
+
+        # compute_deadline: execute locally and feed the result back for the next round.
+        try:
+            tool_args = json.loads(call.function.arguments)
+        except json.JSONDecodeError:
+            tool_args = {}
+        result = _compute_deadline(**tool_args) if set(tool_args) >= {"reference_date", "amount", "unit"} else {
+            "error": "Missing required arguments"
+        }
+        tool_call_log.append({"name": call.function.name, "args": tool_args, "result": result})
+        messages.append(
+            {"role": "assistant", "content": message.content, "tool_calls": [call.model_dump()]}
         )
-    except groq.APIError as e:
-        # Covers APIConnectionError, APITimeoutError, RateLimitError,
-        # InternalServerError, AuthenticationError, etc. -- anything that
-        # means we couldn't complete the round trip to Groq at all.
-        raise GenerationUnavailableError(f"Groq API call failed: {e}") from e
-    tool_calls = completion.choices[0].message.tool_calls
-    if not tool_calls:
-        # Model ignored tool_choice (shouldn't happen, but don't crash the request).
-        return _RawAnswer(sufficient_context=False, answer=None, citations=[], confidence=0.0)
-    args_raw = tool_calls[0].function.arguments
-    try:
-        args = json.loads(args_raw)
-        return _RawAnswer.model_validate(args)
-    except (json.JSONDecodeError, ValidationError) as e:
-        # Model returned malformed structured output -- treat as a refusal
-        # rather than crashing the request or fabricating a fallback answer.
-        return _RawAnswer(
-            sufficient_context=False, answer=None, citations=[], confidence=0.0,
-        )
+        messages.append({"role": "tool", "tool_call_id": call.id, "content": json.dumps(result)})
+
+    # Unreachable in practice (last round always forces submit_answer), but keeps mypy/callers honest.
+    return _LLMCallResult(
+        raw_answer=_RawAnswer(sufficient_context=False, answer=None, citations=[], confidence=0.0),
+        prompt_tokens=prompt_tokens, completion_tokens=completion_tokens, tool_calls=tool_call_log,
+    )
 
 
 def generate_answer(db: Session, question: str, top_k_final: int | None = None) -> GenerationResult:
@@ -138,7 +213,12 @@ def generate_answer(db: Session, question: str, top_k_final: int | None = None) 
 
     best_sim = _best_vector_similarity(chunks)
     retrieval_ok = _retrieval_confident(chunks, best_sim)
-    raw = _call_llm(question, chunks)
+    llm_result = _call_llm(question, chunks)
+    raw = llm_result.raw_answer
+    cost = (
+        llm_result.prompt_tokens / 1000 * settings.groq_input_cost_per_1k_tokens
+        + llm_result.completion_tokens / 1000 * settings.groq_output_cost_per_1k_tokens
+    )
     refused = (not retrieval_ok) or (not raw.sufficient_context)
 
     if refused:
@@ -162,4 +242,8 @@ def generate_answer(db: Session, question: str, top_k_final: int | None = None) 
         llm_sufficient_context=raw.sufficient_context,
         raw_llm_confidence=raw.confidence,
         best_vector_similarity=best_sim,
+        prompt_tokens=llm_result.prompt_tokens,
+        completion_tokens=llm_result.completion_tokens,
+        estimated_cost_usd=cost,
+        tool_calls=llm_result.tool_calls,
     )

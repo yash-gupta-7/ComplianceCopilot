@@ -11,6 +11,12 @@ class Settings(BaseSettings):
     # Groq
     groq_api_key: str = ""
     groq_model: str = "llama-3.3-70b-versatile"
+    # Rough, editable estimate for query_history.estimated_cost_usd -- not
+    # pulled from a billing API, just Groq's published per-token rate for
+    # groq_model above (llama-3.3-70b-versatile: $0.59 / $0.79 per 1M tokens
+    # in/out as of this writing). Update if the model or Groq's pricing changes.
+    groq_input_cost_per_1k_tokens: float = 0.00059
+    groq_output_cost_per_1k_tokens: float = 0.00079
 
     # Embeddings
     embedding_model_name: str = "BAAI/bge-small-en-v1.5"

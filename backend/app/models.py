@@ -90,4 +90,12 @@ class QueryHistory(Base):
     model_name: Mapped[str | None] = mapped_column(String, nullable=True)
     latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     flagged_for_review: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    review_status: Mapped[str | None] = mapped_column(String, nullable=True)  # None | 'approved' | 'rejected'
+    prompt_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    completion_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    estimated_cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        CheckConstraint("review_status IN ('approved','rejected')", name="ck_query_history_review_status"),
+    )

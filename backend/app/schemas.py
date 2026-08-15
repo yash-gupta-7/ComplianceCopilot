@@ -6,9 +6,11 @@ schema and the API contract agree on what a "citation" is; it'll be the
 literal tool-call schema handed to Groq in task 5.
 """
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
+
+ReviewStatus = Literal["approved", "rejected"]
 
 
 class Citation(BaseModel):
@@ -27,14 +29,18 @@ class QueryRequest(BaseModel):
 
 
 class QueryResponse(BaseModel):
+    id: Optional[int] = None  # query_history row id, set once persisted -- needed to submit a review
     answer: Optional[str] = None
     citations: list[Citation] = Field(default_factory=list)
     confidence: float = Field(..., ge=0, le=1)
     refused: bool = False
     refusal_reason: Optional[str] = None
+    review_status: Optional[ReviewStatus] = None
 
 
 class HistoryItem(BaseModel):
+    model_config = {"protected_namespaces": ()}
+
     id: int
     question: str
     answer: Optional[str] = None
@@ -42,8 +48,18 @@ class HistoryItem(BaseModel):
     confidence: float
     refused: bool
     refusal_reason: Optional[str] = None
+    review_status: Optional[ReviewStatus] = None
+    model_name: Optional[str] = None
+    latency_ms: Optional[int] = None
+    prompt_tokens: Optional[int] = None
+    completion_tokens: Optional[int] = None
+    estimated_cost_usd: Optional[float] = None
     created_at: datetime
 
 
 class HistoryResponse(BaseModel):
     items: list[HistoryItem]
+
+
+class ReviewRequest(BaseModel):
+    status: ReviewStatus

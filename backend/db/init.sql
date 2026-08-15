@@ -67,7 +67,28 @@ CREATE TABLE IF NOT EXISTS query_history (
     model_name           TEXT,
     latency_ms           INTEGER,
     flagged_for_review   BOOLEAN NOT NULL DEFAULT false, -- reserved column; no review workflow built in this pass
-    created_at           TIMESTAMPTZ NOT NULL DEFAULT now()
+    review_status        TEXT,                          -- NULL (unreviewed) | 'approved' | 'rejected'
+    prompt_tokens        INTEGER,                        -- summed across all Groq calls for this query (incl. tool rounds)
+    completion_tokens    INTEGER,
+    estimated_cost_usd   DOUBLE PRECISION,                -- rough estimate from configurable per-1k-token rates, not billing-accurate
+    created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ck_query_history_review_status CHECK (review_status IN ('approved','rejected'))
 );
 
 CREATE INDEX IF NOT EXISTS idx_query_history_created_at ON query_history(created_at DESC);
+
+-- Idempotent upgrade path for a database created before these columns existed
+-- (CREATE TABLE IF NOT EXISTS above is a no-op against an existing table).
+ALTER TABLE query_history ADD COLUMN IF NOT EXISTS review_status TEXT;
+ALTER TABLE query_history ADD COLUMN IF NOT EXISTS prompt_tokens INTEGER;
+ALTER TABLE query_history ADD COLUMN IF NOT EXISTS completion_tokens INTEGER;
+ALTER TABLE query_history ADD COLUMN IF NOT EXISTS estimated_cost_usd DOUBLE PRECISION;
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname = 'ck_query_history_review_status'
+    ) THEN
+        ALTER TABLE query_history
+            ADD CONSTRAINT ck_query_history_review_status CHECK (review_status IN ('approved','rejected'));
+    END IF;
+END $$;

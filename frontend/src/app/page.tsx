@@ -12,12 +12,16 @@ type Citation = {
   snippet: string;
 };
 
+type ReviewStatus = "approved" | "rejected" | null;
+
 type QueryResponse = {
+  id: number | null;
   answer: string | null;
   citations: Citation[];
   confidence: number;
   refused: boolean;
   refusal_reason: string | null;
+  review_status: ReviewStatus;
 };
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
@@ -27,6 +31,7 @@ const EXAMPLE_QUESTIONS = [
   "How quickly must a suspected data breach be reported to the DPO?",
   "What is the retention period for financial transaction records?",
   "What does NFS-POL-008 say about destroying decommissioned media?",
+  "If a breach at Northwind Financial Services was discovered on 2026-03-01 at 09:00, what is the exact deadline to report it to the DPO?",
   "What is the company's policy on office parking allocation?",
 ];
 
@@ -102,11 +107,54 @@ function CitationTab({ citation }: { citation: Citation }) {
   );
 }
 
+function ReviewControls({
+  status,
+  pending,
+  onReview,
+}: {
+  status: ReviewStatus;
+  pending: boolean;
+  onReview: (status: "approved" | "rejected") => void;
+}) {
+  if (status) {
+    const tone = status === "approved" ? "text-navy" : "text-brick";
+    return (
+      <p className={`font-mono text-[11px] font-medium tracking-[0.12em] uppercase ${tone}`}>
+        Reviewed &middot; {status}
+      </p>
+    );
+  }
+  return (
+    <div className="flex items-center gap-3">
+      <span className="font-mono text-[11px] font-medium tracking-[0.12em] text-ink-soft uppercase">
+        Mark this finding
+      </span>
+      <button
+        type="button"
+        disabled={pending}
+        onClick={() => onReview("approved")}
+        className="border border-navy px-2.5 py-1 font-mono text-[11px] font-medium tracking-[0.1em] text-navy uppercase transition hover:bg-navy-soft disabled:opacity-40"
+      >
+        Approve
+      </button>
+      <button
+        type="button"
+        disabled={pending}
+        onClick={() => onReview("rejected")}
+        className="border border-brick px-2.5 py-1 font-mono text-[11px] font-medium tracking-[0.1em] text-brick uppercase transition hover:bg-brick-soft disabled:opacity-40"
+      >
+        Reject
+      </button>
+    </div>
+  );
+}
+
 export default function Home() {
   const [question, setQuestion] = useState("");
   const [state, setState] = useState<"idle" | "loading" | "done" | "error">("idle");
   const [result, setResult] = useState<QueryResponse | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [reviewPending, setReviewPending] = useState(false);
 
   async function ask(q: string) {
     const trimmed = q.trim();
@@ -148,6 +196,24 @@ export default function Home() {
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     ask(question);
+  }
+
+  async function submitReview(newStatus: "approved" | "rejected") {
+    if (!result?.id || reviewPending) return;
+    setReviewPending(true);
+    try {
+      const res = await fetch(`${API_URL}/history/${result.id}/review`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: newStatus }),
+      });
+      if (!res.ok) throw new Error(`Server responded with ${res.status}`);
+      setResult({ ...result, review_status: newStatus });
+    } catch {
+      // Non-critical: leave the buttons active so the reviewer can retry.
+    } finally {
+      setReviewPending(false);
+    }
   }
 
   return (
@@ -278,6 +344,14 @@ export default function Home() {
                   ))}
                 </ul>
               </div>
+            )}
+
+            {result.id !== null && (
+              <ReviewControls
+                status={result.review_status}
+                pending={reviewPending}
+                onReview={submitReview}
+              />
             )}
           </div>
         )}

@@ -48,8 +48,9 @@ exactly how the whole app was actually developed and tested throughout this buil
 
 ## Live deployment
 
-Chose "deploy it" as this build's one optional extra (backend → Render, Postgres/pgvector
-→ Supabase, frontend → Vercel).
+All four optional extras from the brief are built: deploy it (backend → Render,
+Postgres/pgvector → Supabase, frontend → Vercel), function calling, a review flow, and
+logging — see "What I built" below for the latter three.
 
 - **App**: https://compliance-copilot-bice.vercel.app
 - **API**: https://compliancecopilot-kua2.onrender.com (`/health`, `/query`, `/history`)
@@ -172,6 +173,22 @@ PDFs (data/policy_corpus/)
 - **Frontend**: Next.js single-shot Q&A screen — question box, example-question chips,
   and three states (answered with confidence + citations, refused with a reason,
   service-unavailable).
+- **Function calling**: a `compute_deadline` tool the model can call mid-turn to do real
+  date arithmetic (reference date + offset → concrete deadline) instead of computing it
+  itself — LLMs are unreliable at date math. `_call_llm` runs a bounded (max 3 round)
+  tool loop: the model may call `compute_deadline` once, then must call `submit_answer`;
+  every call is logged to `query_history.groundedness_check.tool_calls`. Used only for
+  questions that supply a concrete reference date (e.g. "if a breach was discovered on
+  2026-03-01 at 09:00, what's the deadline?") — the model is instructed to skip it for
+  plain "how quickly must X happen" questions that only need the offset itself.
+- **Review flow**: every answered query can be marked **Approved** or **Rejected** —
+  `PATCH /history/{id}/review`, persisted to `query_history.review_status`, surfaced as
+  buttons under the finding that swap to a "Reviewed · Approved/Rejected" mark once set.
+- **Logging**: every query already persisted `latency_ms` and the model name; now also
+  `prompt_tokens` / `completion_tokens` (summed across all Groq calls for that query,
+  including any tool round) and a rough `estimated_cost_usd` from a configurable
+  per-1k-token rate (`app/config.py`) — not pulled from a billing API, just Groq's
+  published price for the model in use. Visible per-query via `GET /history`.
 - **Evaluation**: 9 questions in `backend/eval/questions.py`, each built around a
   specific, confirmed trap in the corpus rather than generic RAG smoke tests (see
   below), scored by `backend/eval/run_eval.py` on retrieval hit rate, refusal
@@ -180,10 +197,6 @@ PDFs (data/policy_corpus/)
 
 ### What I left out, and why
 
-- **Function calling / review flow / logging extras**: skipped per the brief ("pick one
-  optional extra... skipping all of these is fine") — went with **deploy it** as the one
-  optional extra, since a live link is more useful for evaluation than an in-app
-  approve/reject flow.
 - **Alembic migrations**: `db/init.sql` is the source of truth for a fresh database,
   hand-kept in sync with the SQLAlchemy models. Fine for a project this size; would not
   scale past a handful of schema changes.
@@ -286,22 +299,20 @@ data/policy_corpus/  the 26 source PDFs + a README describing the corpus
   against a local TF-IDF+SVD fallback (see below) — the very first thing to do with a
   networked environment is re-run ingestion with `sentence-transformers` and re-run the
   eval, since that's the actual intended default.
-- **Verify live Groq behavior.** The generation/refusal/eval code has never made a real
-  model call (see below) — needs to happen before trusting any of the quality claims
-  above.
+- ~~**Verify live Groq behavior.**~~ Done — the deployed app has been making real Groq
+  calls since going live (see "Live deployment" above); the generation/refusal/tool-
+  calling code paths described below have all now run against the real API, not just the
+  sandbox's mocked tests.
 - **Real migrations** (Alembic) once the schema is expected to change more than
   rarely.
 - **An ANN index** on `chunks.embedding` once the corpus is meaningfully larger than
   ~1,000 chunks.
-- **Structured logging + cost tracking per query** — `query_history` already stores
-  latency and the model name; adding token counts and cost would be a small addition on
-  top of what's there, not a redesign.
 - **Monitoring quality over time**: track the eval's three metrics (retrieval hit rate,
   refusal correctness, citation accuracy) as a small regression suite that runs on every
   change to prompts/retrieval/chunking, plus sampling a percentage of real production
-  queries into a human-review queue (the review-flow optional extra, not built here, is
-  exactly the mechanism I'd reach for) — confidence scores and the stored
-  `groundedness_check` signals are cheap, retroactive flags for what to sample.
+  queries into the review flow that's already built — confidence scores and the stored
+  `groundedness_check` signals (including the `compute_deadline` tool-call trace) are
+  cheap, retroactive flags for what to sample.
 - **A real "disagreement" UX**: right now the model is instructed to look for a
   governing clause and pick a side; for high-stakes compliance questions, surfacing
   *both* numbers with their sources and letting the human decide might be the safer
