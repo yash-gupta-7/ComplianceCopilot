@@ -9,7 +9,10 @@ Built for SARC AI Technologies' "AI Product Engineer" take-home. The corpus is t
 documents" mentioned in the brief — kept all of them since it's what was sent, and the
 larger set turned out to have more interesting edge cases to design around).
 
-## Quickstart
+**Try it live: https://compliance-copilot-bice.vercel.app** — no setup needed. (First
+request after a quiet period can take 30-60s, see "Live deployment" below.)
+
+## Getting started (local dev)
 
 ```bash
 cp .env.example .env
@@ -46,12 +49,100 @@ exactly how the whole app was actually developed and tested throughout this buil
 ## Live deployment
 
 Chose "deploy it" as this build's one optional extra (backend → Render, Postgres/pgvector
-→ Supabase, frontend → Vercel). **Link pending.** The build sandbox this was developed in
-has no route to github.com/render.com/vercel.com/supabase.com and can't hold real account
-credentials, so the actual deploy step has to run from a normal environment —
-**[`DEPLOY.md`](./DEPLOY.md)** has exact, copy-pasteable steps (connection strings, build
-and start commands, env vars, the one-time production ingestion run) that take about
-15-20 minutes end to end. This section gets updated with the real URL once it's live.
+→ Supabase, frontend → Vercel).
+
+- **App**: https://compliance-copilot-bice.vercel.app
+- **API**: https://compliancecopilot-kua2.onrender.com (`/health`, `/query`, `/history`)
+
+Deployed exactly per **[`DEPLOY.md`](./DEPLOY.md)**, with two fixes made along the way
+that are worth knowing if you redeploy this yourself:
+
+- Render's native Python builder defaults to the newest Python (3.14) unless pinned;
+  `pydantic-core` has no prebuilt wheel for it and fails to compile in Render's read-only
+  build filesystem. Fixed with `backend/runtime.txt` (`3.11.9`, matching the Dockerfile).
+- The default `EMBEDDING_BACKEND=sentence-transformers` loads `torch` +
+  `BAAI/bge-small-en-v1.5` into the API process on first query — comfortably fits in a
+  normal environment, but reliably OOMs Render's free-tier 512MB web service and hangs
+  the request indefinitely. Running on **`EMBEDDING_BACKEND=tfidf`** in production
+  instead (see "Built in a network-restricted sandbox" below for what that backend is) —
+  free-tier-safe, no model download, ~2s warm query latency. Upgrading to a paid Render
+  instance and switching back to `sentence-transformers` would be the first thing to do
+  with a real budget (better retrieval quality; see "Production plan" below).
+
+Free-tier Render also spins the service down after ~15 min idle, so the first request
+after a quiet period takes 30-60s to wake up — expected, not a bug.
+
+## Tech stack
+
+| Layer | Choice | Why |
+|---|---|---|
+| Frontend | Next.js (App Router), React, TypeScript | Single-shot Q&A screen, deployed on Vercel with zero config. |
+| Backend API | FastAPI (Python) | `POST /query`, `GET /history`, async-friendly, native Pydantic schemas for the LLM tool-call contract. |
+| Database | Postgres + `pgvector` extension, hosted on Supabase | Relational metadata (documents, entities, status) and vector search in one engine — no separate vector DB needed at this corpus size (~1,000 chunks). |
+| Embeddings | `sentence-transformers` (`BAAI/bge-small-en-v1.5`, 384-dim) in normal environments; `tfidf` (scikit-learn TF-IDF + truncated SVD) fallback where network/RAM is constrained | See "Live deployment" and "Built in a network-restricted sandbox" for why both exist and when each is used. |
+| Keyword retrieval | `rank-bm25` | Fused with vector search via Reciprocal Rank Fusion — catches exact doc codes/clause numbers embeddings sometimes miss. |
+| LLM | Groq-hosted `llama-3.3-70b-versatile` | Free tier, fast, native tool-calling forced to a structured `submit_answer` schema. |
+| PDF parsing | `pypdf` | Clause-aware chunking off a consistent header/status line convention in the corpus. |
+| Hosting | Vercel (frontend), Render (backend), Supabase (Postgres) | All three deploy straight from the GitHub repo; free tiers used throughout. |
+| Local dev | Docker Compose | Postgres + backend + frontend, one command up. |
+
+## High-level design
+
+```
+┌─────────────┐        HTTPS         ┌──────────────────┐
+│   Browser    │ ───────────────────▶│  Next.js frontend │
+│ (end user)   │◀─────────────────── │     (Vercel)      │
+└─────────────┘                      └────────┬──────────┘
+                                               │ POST /query
+                                               │ GET  /history
+                                               ▼
+                                     ┌───────────────────┐
+                                     │   FastAPI backend   │
+                                     │      (Render)       │
+                                     │                      │
+                                     │  1. embed_query()    │
+                                     │  2. hybrid retrieve  │
+                                     │  3. build prompt     │
+                                     │  4. call Groq LLM    │
+                                     │  5. refusal gate     │
+                                     │  6. persist + return │
+                                     └────┬─────────┬───────┘
+                                          │         │
+                             SQL + vector │         │ tool-call
+                                   search │         │ (submit_answer)
+                                          ▼         ▼
+                              ┌────────────────┐  ┌───────────────┐
+                              │ Postgres +      │  │  Groq API      │
+                              │ pgvector         │  │  llama-3.3-70b │
+                              │ (Supabase)       │  │  -versatile    │
+                              │                  │  └───────────────┘
+                              │ documents        │
+                              │ chunks (BM25 +   │
+                              │   vector index)  │
+                              │ query_history     │
+                              └────────────────┘
+```
+
+**Request flow for `POST /query`:**
+
+1. **Embed the question** — same backend/model used at ingestion time (must match for cosine similarity to be meaningful).
+2. **Hybrid retrieval** — pgvector cosine search + in-process BM25 over `chunks`, fused by Reciprocal Rank Fusion (RRF) into one ranked list. If the question names a document code directly, that document's own top chunks are force-included (policies rarely cite their own code in body text).
+3. **Prompt assembly** — retrieved chunks (with doc metadata: entity, status, doc code, clause number) go into the system + user prompt.
+4. **Generation** — Groq's `llama-3.3-70b-versatile`, tool-calling forced to a `submit_answer` JSON schema (`sufficient_context`, `answer`, `citations[]`, `confidence`). No free-text parsing.
+5. **Refusal gate** — answers only if *both* the retrieval-confidence score and the model's own `sufficient_context` judgment agree there's enough grounding; either signal alone can be fooled (see "Key tradeoffs").
+6. **Persistence** — every query (answered or refused) is written to `query_history` with the full retrieved context, scores, and the model's groundedness reasoning — not just the final answer — so any result is replayable/debuggable later.
+7. **Response** — answer + citations + confidence, or a clean refusal reason, returned to the frontend.
+
+**Ingestion pipeline** (`scripts/ingest.py`, run once against the target database):
+
+```
+PDFs (data/policy_corpus/)
+  → parse_pdf(): extract entity/doc_code/version/status from a header line
+  → clause-based chunking (regex on \d+\.\d+ / lettered sections, long
+    clauses re-split with overlap)
+  → embed_texts() (sentence-transformers or tfidf, batched)
+  → upsert into documents + chunks (idempotent: wipes and re-inserts by doc_code)
+```
 
 ## What I built
 
