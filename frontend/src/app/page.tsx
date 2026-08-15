@@ -72,7 +72,7 @@ function Seal({ confidence, refused }: { confidence: number; refused: boolean })
 function CitationTab({ citation }: { citation: Citation }) {
   const superseded = citation.status === "superseded";
   return (
-    <li className="relative mt-3 border border-rule bg-paper-raised pt-3 pr-4 pb-4 pl-4 first:mt-0">
+    <li className="relative mt-6 border border-rule bg-paper-raised pt-3 pr-4 pb-4 pl-4 first:mt-3">
       <div className="absolute -top-3 left-4 flex items-center gap-2 bg-paper-raised px-1.5">
         <span className="font-mono text-[11px] font-medium tracking-wide text-navy">
           {citation.doc_code}
