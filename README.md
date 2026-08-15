@@ -46,8 +46,12 @@ exactly how the whole app was actually developed and tested throughout this buil
 ## Live deployment
 
 Chose "deploy it" as this build's one optional extra (backend → Render, Postgres/pgvector
-→ Supabase, frontend → Vercel). **Link pending** — deployment is the last step of this
-build; this section gets updated with the real URL once it's live.
+→ Supabase, frontend → Vercel). **Link pending.** The build sandbox this was developed in
+has no route to github.com/render.com/vercel.com/supabase.com and can't hold real account
+credentials, so the actual deploy step has to run from a normal environment —
+**[`DEPLOY.md`](./DEPLOY.md)** has exact, copy-pasteable steps (connection strings, build
+and start commands, env vars, the one-time production ingestion run) that take about
+15-20 minutes end to end. This section gets updated with the real URL once it's live.
 
 ## What I built
 
