@@ -55,8 +55,9 @@ def _completion_for(question_text: str):
         for i, code in enumerate(doc_codes)
     ]
     args = {"sufficient_context": sufficient, "answer": answer, "citations": citations, "confidence": 0.9}
-    tool_call = SimpleNamespace(function=SimpleNamespace(arguments=json.dumps(args)))
-    return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(tool_calls=[tool_call]))])
+    tool_call = SimpleNamespace(function=SimpleNamespace(name="submit_answer", arguments=json.dumps(args)))
+    usage = SimpleNamespace(prompt_tokens=0, completion_tokens=0)
+    return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(tool_calls=[tool_call]))], usage=usage)
 
 
 class FakeClient:

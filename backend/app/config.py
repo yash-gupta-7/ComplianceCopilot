@@ -10,6 +10,11 @@ class Settings(BaseSettings):
 
     # Groq
     groq_api_key: str = ""
+    # Optional second Groq API key (separate account -> separate quota). If set,
+    # a request that fails on the primary key because of a rate limit lands
+    # here instead of failing the whole query -- see generator.py's
+    # _create_completion. Leave blank to disable failover.
+    groq_api_key_2: str = ""
     groq_model: str = "llama-3.3-70b-versatile"
     # Rough, editable estimate for query_history.estimated_cost_usd -- not
     # pulled from a billing API, just Groq's published per-token rate for

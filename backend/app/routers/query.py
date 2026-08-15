@@ -45,6 +45,7 @@ def query(req: QueryRequest, db: Session = Depends(get_db)) -> QueryResponse:
             "llm_sufficient_context": result.llm_sufficient_context,
             "raw_llm_confidence": result.raw_llm_confidence,
             "tool_calls": result.tool_calls,
+            "used_fallback_key": result.used_fallback_key,
         },
         model_name=settings.groq_model,
         latency_ms=latency_ms,

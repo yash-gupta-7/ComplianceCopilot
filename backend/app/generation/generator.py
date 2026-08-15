@@ -76,11 +76,35 @@ class GenerationResult:
     completion_tokens: int = 0
     estimated_cost_usd: float = 0.0
     tool_calls: list[dict] = field(default_factory=list)  # [{name, args, result}], for logging/transparency
+    used_fallback_key: bool = False  # true if the primary Groq key failed and the fallback answered instead
 
 
 @lru_cache(maxsize=1)
 def _get_client() -> Groq:
     return Groq(api_key=settings.groq_api_key)
+
+
+@lru_cache(maxsize=1)
+def _get_fallback_client() -> Groq | None:
+    return Groq(api_key=settings.groq_api_key_2) if settings.groq_api_key_2 else None
+
+
+def _create_completion(**kwargs):
+    """Try the primary Groq key; on any API error (rate limit, outage, ...)
+    fall back to a second key/account if one is configured, rather than
+    failing the whole query. Returns (completion, "primary" | "fallback")."""
+    try:
+        return _get_client().chat.completions.create(**kwargs), "primary"
+    except groq.APIError as primary_error:
+        fallback = _get_fallback_client()
+        if fallback is None:
+            raise GenerationUnavailableError(f"Groq API call failed: {primary_error}") from primary_error
+        try:
+            return fallback.chat.completions.create(**kwargs), "fallback"
+        except groq.APIError as fallback_error:
+            raise GenerationUnavailableError(
+                f"Both Groq API keys failed -- primary: {primary_error}; fallback: {fallback_error}"
+            ) from fallback_error
 
 
 def _best_vector_similarity(chunks: list[RetrievedChunk]) -> float | None:
@@ -115,10 +139,10 @@ class _LLMCallResult:
     prompt_tokens: int
     completion_tokens: int
     tool_calls: list[dict]
+    used_fallback_key: bool = False
 
 
 def _call_llm(question: str, chunks: list[RetrievedChunk]) -> _LLMCallResult:
-    client = _get_client()
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": build_user_message(question, chunks)},
@@ -126,26 +150,22 @@ def _call_llm(question: str, chunks: list[RetrievedChunk]) -> _LLMCallResult:
     prompt_tokens = 0
     completion_tokens = 0
     tool_call_log: list[dict] = []
+    used_fallback_key = False
 
     for round_idx in range(MAX_TOOL_ROUNDS):
         force_submit = round_idx == MAX_TOOL_ROUNDS - 1
-        try:
-            completion = client.chat.completions.create(
-                model=settings.groq_model,
-                messages=messages,
-                tools=[COMPUTE_DEADLINE_TOOL, SUBMIT_ANSWER_TOOL],
-                tool_choice=(
-                    {"type": "function", "function": {"name": "submit_answer"}}
-                    if force_submit
-                    else "auto"
-                ),
-                temperature=0.1,
-            )
-        except groq.APIError as e:
-            # Covers APIConnectionError, APITimeoutError, RateLimitError,
-            # InternalServerError, AuthenticationError, etc. -- anything that
-            # means we couldn't complete the round trip to Groq at all.
-            raise GenerationUnavailableError(f"Groq API call failed: {e}") from e
+        completion, client_label = _create_completion(
+            model=settings.groq_model,
+            messages=messages,
+            tools=[COMPUTE_DEADLINE_TOOL, SUBMIT_ANSWER_TOOL],
+            tool_choice=(
+                {"type": "function", "function": {"name": "submit_answer"}}
+                if force_submit
+                else "auto"
+            ),
+            temperature=0.1,
+        )
+        used_fallback_key = used_fallback_key or client_label == "fallback"
 
         if completion.usage:
             prompt_tokens += completion.usage.prompt_tokens
@@ -158,6 +178,7 @@ def _call_llm(question: str, chunks: list[RetrievedChunk]) -> _LLMCallResult:
             return _LLMCallResult(
                 raw_answer=_RawAnswer(sufficient_context=False, answer=None, citations=[], confidence=0.0),
                 prompt_tokens=prompt_tokens, completion_tokens=completion_tokens, tool_calls=tool_call_log,
+                used_fallback_key=used_fallback_key,
             )
 
         call = calls[0]
@@ -172,6 +193,7 @@ def _call_llm(question: str, chunks: list[RetrievedChunk]) -> _LLMCallResult:
             return _LLMCallResult(
                 raw_answer=raw_answer, prompt_tokens=prompt_tokens,
                 completion_tokens=completion_tokens, tool_calls=tool_call_log,
+                used_fallback_key=used_fallback_key,
             )
 
         # compute_deadline: execute locally and feed the result back for the next round.
@@ -192,6 +214,7 @@ def _call_llm(question: str, chunks: list[RetrievedChunk]) -> _LLMCallResult:
     return _LLMCallResult(
         raw_answer=_RawAnswer(sufficient_context=False, answer=None, citations=[], confidence=0.0),
         prompt_tokens=prompt_tokens, completion_tokens=completion_tokens, tool_calls=tool_call_log,
+        used_fallback_key=used_fallback_key,
     )
 
 
@@ -246,4 +269,5 @@ def generate_answer(db: Session, question: str, top_k_final: int | None = None) 
         completion_tokens=llm_result.completion_tokens,
         estimated_cost_usd=cost,
         tool_calls=llm_result.tool_calls,
+        used_fallback_key=llm_result.used_fallback_key,
     )

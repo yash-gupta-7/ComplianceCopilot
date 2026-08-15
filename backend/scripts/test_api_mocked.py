@@ -22,9 +22,10 @@ client = TestClient(app)
 
 
 def _fake_completion(args: dict):
-    tool_call = SimpleNamespace(function=SimpleNamespace(arguments=json.dumps(args)))
+    tool_call = SimpleNamespace(function=SimpleNamespace(name="submit_answer", arguments=json.dumps(args)))
     message = SimpleNamespace(tool_calls=[tool_call])
-    return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+    usage = SimpleNamespace(prompt_tokens=0, completion_tokens=0)
+    return SimpleNamespace(choices=[SimpleNamespace(message=message)], usage=usage)
 
 
 class FakeClient:

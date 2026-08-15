@@ -27,11 +27,12 @@ from app.generation import generator  # noqa: E402
 
 
 def _fake_completion(args: dict):
-    """Build an object shaped like a Groq ChatCompletion with one tool call."""
-    tool_call = SimpleNamespace(function=SimpleNamespace(arguments=json.dumps(args)))
+    """Build an object shaped like a Groq ChatCompletion with one submit_answer tool call."""
+    tool_call = SimpleNamespace(function=SimpleNamespace(name="submit_answer", arguments=json.dumps(args)))
     message = SimpleNamespace(tool_calls=[tool_call])
     choice = SimpleNamespace(message=message)
-    return SimpleNamespace(choices=[choice])
+    usage = SimpleNamespace(prompt_tokens=0, completion_tokens=0)
+    return SimpleNamespace(choices=[choice], usage=usage)
 
 
 def run_case(name, db, question, mock_response_builder, expect_llm_called=True):
@@ -123,9 +124,10 @@ assert r_c.response.refused is True, "combined refusal gate should have caught t
 
 # D. Malformed tool-call arguments -> must not crash, must be treated as a refusal.
 def build_malformed(kwargs):
-    tool_call = SimpleNamespace(function=SimpleNamespace(arguments="{not valid json"))
+    tool_call = SimpleNamespace(function=SimpleNamespace(name="submit_answer", arguments="{not valid json"))
     message = SimpleNamespace(tool_calls=[tool_call])
-    return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+    usage = SimpleNamespace(prompt_tokens=0, completion_tokens=0)
+    return SimpleNamespace(choices=[SimpleNamespace(message=message)], usage=usage)
 
 r_d = run_case(
     "D: malformed tool-call JSON -> graceful refusal, no crash",
