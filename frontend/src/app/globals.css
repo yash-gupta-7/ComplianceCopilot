@@ -64,7 +64,7 @@ body {
 }
 
 .seal {
-  transform: rotate(-4deg);
+  transform: rotate(-1.5deg);
 }
 
 @media (prefers-reduced-motion: no-preference) {

@@ -35,36 +35,45 @@ function Seal({ confidence, refused }: { confidence: number; refused: boolean })
   let label: string;
   let tone: string;
   let border: string;
+  let rule: string;
 
   if (refused) {
     label = "Not on file";
     tone = "text-brick";
     border = "border-brick";
+    rule = "bg-brick";
   } else if (confidence >= 0.8) {
     label = "Verified";
     tone = "text-navy";
     border = "border-navy";
+    rule = "bg-navy";
   } else if (confidence >= 0.5) {
     label = "Partial match";
     tone = "text-brass";
     border = "border-brass";
+    rule = "bg-brass";
   } else {
     label = "Low confidence";
     tone = "text-brick";
     border = "border-brick";
+    rule = "bg-brick";
   }
 
   return (
-    <div
-      className={`seal shrink-0 rounded-full border-2 ${border} px-4 py-2 text-center leading-tight`}
-      aria-hidden="true"
-    >
-      <div className={`font-mono text-[10px] font-medium tracking-[0.15em] uppercase ${tone}`}>
-        {label}
+    <div className={`seal shrink-0 rounded-full border ${border} p-1`} aria-hidden="true">
+      <div
+        className={`flex h-[76px] w-[76px] flex-col items-center justify-center gap-1 rounded-full border ${border}`}
+      >
+        <span className={`font-mono text-[8.5px] font-semibold tracking-[0.12em] uppercase ${tone}`}>
+          {label}
+        </span>
+        {!refused && (
+          <>
+            <span className={`h-px w-5 ${rule} opacity-50`} />
+            <span className={`font-mono text-[15px] font-semibold ${tone}`}>{pct}%</span>
+          </>
+        )}
       </div>
-      {!refused && (
-        <div className={`font-mono text-lg font-semibold ${tone}`}>{pct}%</div>
-      )}
     </div>
   );
 }
@@ -72,8 +81,8 @@ function Seal({ confidence, refused }: { confidence: number; refused: boolean })
 function CitationTab({ citation }: { citation: Citation }) {
   const superseded = citation.status === "superseded";
   return (
-    <li className="relative mt-6 border border-rule bg-paper-raised pt-3 pr-4 pb-4 pl-4 first:mt-3">
-      <div className="absolute -top-3 left-4 flex items-center gap-2 bg-paper-raised px-1.5">
+    <li className="mt-3 border border-rule bg-paper-raised p-4 first:mt-0">
+      <div className="mb-2 flex items-center gap-2 border-b border-rule pb-2">
         <span className="font-mono text-[11px] font-medium tracking-wide text-navy">
           {citation.doc_code}
           {citation.clause_no ? ` · ${citation.clause_no}` : ""}
