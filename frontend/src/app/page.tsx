@@ -30,45 +30,63 @@ const EXAMPLE_QUESTIONS = [
   "What is the company's policy on office parking allocation?",
 ];
 
-function ConfidenceBadge({ confidence }: { confidence: number }) {
+function Seal({ confidence, refused }: { confidence: number; refused: boolean }) {
   const pct = Math.round(confidence * 100);
-  const tone =
-    confidence >= 0.8
-      ? "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300"
-      : confidence >= 0.5
-      ? "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
-      : "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300";
+  let label: string;
+  let tone: string;
+  let border: string;
+
+  if (refused) {
+    label = "Not on file";
+    tone = "text-brick";
+    border = "border-brick";
+  } else if (confidence >= 0.8) {
+    label = "Verified";
+    tone = "text-navy";
+    border = "border-navy";
+  } else if (confidence >= 0.5) {
+    label = "Partial match";
+    tone = "text-brass";
+    border = "border-brass";
+  } else {
+    label = "Low confidence";
+    tone = "text-brick";
+    border = "border-brick";
+  }
+
   return (
-    <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${tone}`}>
-      {pct}% confidence
-    </span>
+    <div
+      className={`seal shrink-0 rounded-full border-2 ${border} px-4 py-2 text-center leading-tight`}
+      aria-hidden="true"
+    >
+      <div className={`font-mono text-[10px] font-medium tracking-[0.15em] uppercase ${tone}`}>
+        {label}
+      </div>
+      {!refused && (
+        <div className={`font-mono text-lg font-semibold ${tone}`}>{pct}%</div>
+      )}
+    </div>
   );
 }
 
-function StatusBadge({ status }: { status: string }) {
-  if (status === "superseded") {
-    return (
-      <span className="rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-medium text-red-800 dark:bg-red-900/40 dark:text-red-300">
-        superseded
-      </span>
-    );
-  }
-  return null;
-}
-
-function CitationCard({ citation }: { citation: Citation }) {
+function CitationTab({ citation }: { citation: Citation }) {
+  const superseded = citation.status === "superseded";
   return (
-    <li className="rounded-lg border border-zinc-200 bg-white p-3 text-sm dark:border-zinc-800 dark:bg-zinc-950">
-      <div className="mb-1 flex flex-wrap items-center gap-2">
-        <span className="font-mono text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+    <li className="relative mt-3 border border-rule bg-paper-raised pt-3 pr-4 pb-4 pl-4 first:mt-0">
+      <div className="absolute -top-3 left-4 flex items-center gap-2 bg-paper-raised px-1.5">
+        <span className="font-mono text-[11px] font-medium tracking-wide text-navy">
           {citation.doc_code}
           {citation.clause_no ? ` · ${citation.clause_no}` : ""}
         </span>
-        <StatusBadge status={citation.status} />
+        {superseded && (
+          <span className="font-mono text-[10px] font-medium tracking-[0.1em] text-brick uppercase">
+            Superseded
+          </span>
+        )}
       </div>
-      <p className="text-zinc-800 dark:text-zinc-200">{citation.title}</p>
-      <p className="text-xs text-zinc-500 dark:text-zinc-500">{citation.entity}</p>
-      <p className="mt-2 border-l-2 border-zinc-200 pl-2 text-zinc-600 italic dark:border-zinc-700 dark:text-zinc-400">
+      <p className="font-display text-[15px] text-ink">{citation.title}</p>
+      <p className="mt-0.5 font-mono text-[11px] text-ink-soft">{citation.entity}</p>
+      <p className="mt-2 border-l-2 border-rule pl-3 font-display text-[14px] text-ink-soft italic">
         &ldquo;{citation.snippet}&rdquo;
       </p>
     </li>
@@ -124,25 +142,34 @@ export default function Home() {
   }
 
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-2xl flex-col gap-6 bg-zinc-50 px-6 py-12 font-sans dark:bg-black">
-      <header className="text-center">
-        <h1 className="text-2xl font-semibold text-zinc-900 dark:text-zinc-50">
+    <div className="mx-auto flex min-h-screen w-full max-w-2xl flex-col px-6 py-14 font-body">
+      <header className="border-b border-rule pb-6">
+        <p className="font-mono text-[11px] font-medium tracking-[0.2em] text-ink-soft uppercase">
+          Northwind Financial Services &middot; Policy Registry
+        </p>
+        <h1 className="mt-2 font-display text-4xl font-medium text-ink">
           Compliance Copilot
         </h1>
-        <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-          Ask a question about Northwind&rsquo;s policy corpus. Answers are grounded in the
-          retrieved documents, with citations &mdash; or a refusal when the corpus doesn&rsquo;t
-          say.
+        <p className="mt-3 max-w-lg font-display text-[15px] text-ink-soft italic">
+          Ask a question about the policy corpus. Every answer is grounded in the retrieved
+          clauses and cited &mdash; or refused, cleanly, when the register has no entry for it.
         </p>
       </header>
 
-      <form onSubmit={handleSubmit} className="flex flex-col gap-2">
+      <form onSubmit={handleSubmit} className="mt-8 flex flex-col gap-3">
+        <label
+          htmlFor="question"
+          className="font-mono text-[11px] font-medium tracking-[0.15em] text-ink-soft uppercase"
+        >
+          Inquiry
+        </label>
         <textarea
+          id="question"
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
           placeholder="e.g. Is multi-factor authentication mandatory for remote access?"
           rows={3}
-          className="w-full resize-none rounded-lg border border-zinc-300 bg-white p-3 text-sm text-zinc-900 shadow-sm focus:border-zinc-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+          className="w-full resize-none border border-rule bg-paper-raised p-3 font-body text-[15px] text-ink placeholder:text-ink-soft/60 focus:border-navy focus:ring-1 focus:ring-navy focus:outline-none"
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
@@ -153,73 +180,99 @@ export default function Home() {
         <button
           type="submit"
           disabled={state === "loading" || !question.trim()}
-          className="self-end rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition disabled:cursor-not-allowed disabled:opacity-40 dark:bg-zinc-100 dark:text-zinc-900"
+          className="self-start bg-navy px-5 py-2 font-mono text-[12px] font-medium tracking-[0.1em] text-paper uppercase transition disabled:cursor-not-allowed disabled:opacity-40"
         >
-          {state === "loading" ? "Thinking…" : "Ask"}
+          {state === "loading" ? "Consulting the register…" : "Submit inquiry"}
         </button>
       </form>
 
-      <div className="flex flex-wrap gap-2">
-        {EXAMPLE_QUESTIONS.map((q) => (
-          <button
-            key={q}
-            type="button"
-            onClick={() => {
-              setQuestion(q);
-              ask(q);
-            }}
-            className="rounded-full border border-zinc-300 px-3 py-1 text-xs text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-900"
-          >
-            {q}
-          </button>
-        ))}
+      <div className="mt-6">
+        <p className="font-mono text-[11px] font-medium tracking-[0.15em] text-ink-soft uppercase">
+          Sample inquiries
+        </p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {EXAMPLE_QUESTIONS.map((q) => (
+            <button
+              key={q}
+              type="button"
+              onClick={() => {
+                setQuestion(q);
+                ask(q);
+              }}
+              className="border-l-2 border-brass bg-paper-raised px-3 py-1.5 text-left font-body text-[12.5px] text-ink-soft transition hover:border-navy hover:text-ink"
+            >
+              {q}
+            </button>
+          ))}
+        </div>
       </div>
 
-      {state === "error" && errorMessage && (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
-          {errorMessage}
-        </div>
-      )}
-
-      {state === "done" && result && result.refused && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 dark:border-amber-900/50 dark:bg-amber-950/30">
-          <p className="text-sm font-medium text-amber-900 dark:text-amber-300">
-            I can&rsquo;t answer this from the policy corpus.
-          </p>
-          {result.refusal_reason && (
-            <p className="mt-1 text-sm text-amber-800 dark:text-amber-400">
-              {result.refusal_reason}
+      <div className="mt-10">
+        {state === "loading" && (
+          <div className="border-t-2 border-brass pt-3">
+            <div className="h-px w-full bg-rule">
+              <div className="pulse-rule h-px w-1/3 bg-brass" />
+            </div>
+            <p className="mt-3 font-mono text-[11px] tracking-[0.1em] text-ink-soft uppercase">
+              Cross-referencing the corpus…
             </p>
-          )}
-        </div>
-      )}
-
-      {state === "done" && result && !result.refused && (
-        <div className="flex flex-col gap-4">
-          <div className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <span className="text-xs font-medium tracking-wide text-zinc-500 uppercase">
-                Answer
-              </span>
-              <ConfidenceBadge confidence={result.confidence} />
-            </div>
-            <p className="text-zinc-900 dark:text-zinc-100">{result.answer}</p>
           </div>
+        )}
 
-          {result.citations.length > 0 && (
+        {state === "error" && errorMessage && (
+          <div className="border-l-2 border-brick bg-brick-soft px-4 py-3">
+            <p className="font-mono text-[11px] font-medium tracking-[0.1em] text-brick uppercase">
+              Unable to reach the registry
+            </p>
+            <p className="mt-1 font-body text-[14px] text-ink">{errorMessage}</p>
+          </div>
+        )}
+
+        {state === "done" && result && result.refused && (
+          <div className="flex items-start gap-4 border border-rule bg-paper-raised p-5">
+            <Seal confidence={0} refused />
             <div>
-              <p className="mb-2 text-xs font-medium tracking-wide text-zinc-500 uppercase">
-                Sources
+              <p className="font-display text-[16px] text-ink">
+                Not found in the policy corpus.
               </p>
-              <ul className="flex flex-col gap-2">
-                {result.citations.map((c, i) => (
-                  <CitationCard key={`${c.document_id}-${c.clause_no}-${i}`} citation={c} />
-                ))}
-              </ul>
+              {result.refusal_reason && (
+                <p className="mt-1 font-body text-[13.5px] text-ink-soft">
+                  {result.refusal_reason}
+                </p>
+              )}
             </div>
-          )}
-        </div>
-      )}
+          </div>
+        )}
+
+        {state === "done" && result && !result.refused && (
+          <div className="flex flex-col gap-6">
+            <div className="border border-rule bg-paper-raised p-5">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="font-mono text-[11px] font-medium tracking-[0.15em] text-ink-soft uppercase">
+                    Finding
+                  </p>
+                  <p className="mt-2 font-display text-[17px] text-ink">{result.answer}</p>
+                </div>
+                <Seal confidence={result.confidence} refused={false} />
+              </div>
+            </div>
+
+            {result.citations.length > 0 && (
+              <div>
+                <p className="font-mono text-[11px] font-medium tracking-[0.15em] text-ink-soft uppercase">
+                  Cited clauses
+                </p>
+                <ul>
+                  {result.citations.map((c, i) => (
+                    <CitationTab key={`${c.document_id}-${c.clause_no}-${i}`} citation={c} />
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

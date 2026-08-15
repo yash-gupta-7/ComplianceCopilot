@@ -1,26 +1,79 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --paper: #eef0ea;
+  --paper-raised: #f8f9f5;
+  --ink: #1b2430;
+  --ink-soft: #4a5568;
+  --rule: #c9cdbf;
+  --navy: #1f3a5f;
+  --navy-soft: #d7e0ea;
+  --brass: #93672f;
+  --brass-soft: #e8dcc4;
+  --brick: #8c3226;
+  --brick-soft: #f0dcd8;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  --color-paper: var(--paper);
+  --color-paper-raised: var(--paper-raised);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-rule: var(--rule);
+  --color-navy: var(--navy);
+  --color-navy-soft: var(--navy-soft);
+  --color-brass: var(--brass);
+  --color-brass-soft: var(--brass-soft);
+  --color-brick: var(--brick);
+  --color-brick-soft: var(--brick-soft);
+  --font-display: var(--font-display);
+  --font-body: var(--font-body);
+  --font-mono: var(--font-mono);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --paper: #14181f;
+    --paper-raised: #1b212a;
+    --ink: #e7e4da;
+    --ink-soft: #a3a99b;
+    --rule: #333c47;
+    --navy: #8fb3de;
+    --navy-soft: #26374d;
+    --brass: #d3a768;
+    --brass-soft: #3a2f1c;
+    --brick: #e08876;
+    --brick-soft: #3a2320;
   }
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: var(--font-sans);
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-body);
+}
+
+.ledger-texture {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent,
+    transparent 27px,
+    var(--rule) 28px
+  );
+  background-position: 0 4px;
+}
+
+.seal {
+  transform: rotate(-4deg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pulse-rule {
+    animation: pulse-rule 1.8s ease-in-out infinite;
+  }
+}
+
+@keyframes pulse-rule {
+  0%, 100% { opacity: 0.3; }
+  50% { opacity: 1; }
 }
